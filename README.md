@@ -7,7 +7,9 @@ application — no Kafka or Kafka Connect cluster required.
 
 ## How It Works
 
-1. MongoDB runs as a 3-node replica set (`rs`) so that its oplog / change streams are available.
+1. MongoDB runs as a 3-node replica set (`rs`) so that its oplog / change streams are available. The `mongo-primary`
+   healthcheck initiates the set on first start and only turns healthy once the node is `PRIMARY`; a one-shot
+   `mongo-seed` job then loads the sample data.
 2. `DebeziumConnectorConfig` builds a `MongoDbConnector` configuration, storing connector offsets in PostgreSQL via
    `JdbcOffsetBackingStore` (so progress survives restarts).
 3. `DebeziumSourceEventListener` starts the `DebeziumEngine` on a single-threaded executor at startup (`@PostConstruct`)
@@ -38,10 +40,10 @@ collection:
 | Component     | Version                       |
 |---------------|-------------------------------|
 | Java          | 25                            |
-| Spring Boot   | 4.1.0                         |
-| Debezium      | 3.6.0.Final (embedded engine) |
-| MongoDB       | 5.0.26 (replica set)          |
-| PostgreSQL    | 18-alpine3.24                 |
+| Spring Boot   | 4.2.0                         |
+| Debezium      | 3.7.1.Final (embedded engine) |
+| MongoDB       | `mongo:latest` (9.0.x, replica set) |
+| PostgreSQL    | `postgres:19-alpine3.24` (19.0) |
 | Build tool    | Gradle (wrapper included)     |
 
 ## Prerequisites
@@ -61,13 +63,24 @@ This starts:
 
 | Service           | Host port | Notes                                                   |
 |-------------------|-----------|---------------------------------------------------------|
-| `mongo-primary`   | 27017     | Initiates the `rs` replica set via healthcheck           |
+| `mongo-primary`   | 27017     | Initiates the `rs` replica set via healthcheck (`mongosh`) |
 | `mongo-replica-1` | 27018     |                                                          |
 | `mongo-replica-2` | 27019     |                                                          |
 | `postgres-db`     | 5433      | user `postgres` / password `S3cret`, database `productDB` |
 | `pgadmin`         | 5051      | Web UI for inspecting the CDC sink — see below            |
+| `mongo-seed`      | –         | One-shot job, exits `0` after seeding                     |
 
-`src/main/resources/mongo-init.js` seeds the `test` database with `phones`, `computers`, and `books` collections.
+`mongo-seed` runs `src/main/resources/mongo-init.js` once `mongo-primary` is healthy and seeds the `test` database
+with `phones`, `computers`, and `books` collections. The script is idempotent: it only fills collections that are
+still empty, so `docker compose up` can be re-run safely.
+
+> **Why not `/docker-entrypoint-initdb.d`?** On recent MongoDB images the init scripts run against a temporary
+> `mongod` that already has `--replSet` but no initiated set, and that data is dropped on the real start. Seeding
+> after the primary is elected avoids this.
+
+> **Port 5433 already in use?** Make sure nothing else (e.g. an SSH tunnel) listens on `localhost:5433`, otherwise the
+> app connects to the wrong PostgreSQL and fails with `password authentication failed`. You can check with
+> `lsof -nP -iTCP:5433 -sTCP:LISTEN`.
 
 > **Note:** the app also declares `spring-boot-docker-compose` as a `developmentOnly` dependency, so running the
 > application from an IDE or `bootRun` can bring the Compose stack up for you automatically.
@@ -88,7 +101,7 @@ Collection : books , DocumentId : 665... , Operation : r
 ### 3. Trigger a change
 
 ```bash
-docker exec -it mongo-primary mongo
+docker exec -it mongo-primary mongosh
 ```
 
 ```javascript
@@ -134,6 +147,11 @@ src/main/java/id/my/hendisantika/debezium/
 
 ## Configuration Notes
 
+- The MongoDB URI is `mongodb://localhost:27017/?replicaSet=rs&directConnection=true`. Debezium requires the
+  `replicaSet` option for a replica-set cluster, while `directConnection=true` keeps the driver on `localhost:27017`
+  instead of switching to the members' Docker-internal hostnames (`mongo-primary`, …), which the host cannot resolve.
+- `debezium-storage-common` is declared explicitly: `debezium-storage-jdbc` depends on it with `provided` scope, and
+  without it the engine fails with `ClassNotFoundException: io.debezium.spi.storage.DefaultOffsetStorageReader`.
 - With the `local` or `test` profile active, MongoDB is contacted **without credentials and without SSL**. For any other
   profile, `spring.data.mongodb.username` / `password` are used and `mongodb.ssl.enabled` is turned on.
 - `spring.jpa.hibernate.ddl-auto` is `update`, so the `product` table is created automatically.

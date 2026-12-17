@@ -1,6 +1,16 @@
 db = db.getSiblingDB('test');
 
-db.phones.insertMany([
+// Idempotent: only seed collections that are still empty.
+function seed(collection, docs) {
+    if (db.getCollection(collection).countDocuments() === 0) {
+        db.getCollection(collection).insertMany(docs);
+        print(`Seeded ${docs.length} documents into test.${collection}`);
+    } else {
+        print(`test.${collection} already has data, skipping`);
+    }
+}
+
+seed('phones', [
     {
         "name": "IPhone 15",
         "price": 999,
@@ -18,7 +28,7 @@ db.phones.insertMany([
     }
 ])
 
-db.computers.insertMany([
+seed('computers', [
     {
         "name": "MacBook Pro",
         "price": 1499,
@@ -37,7 +47,7 @@ db.computers.insertMany([
 ])
 
 
-db.books.insertMany([
+seed('books', [
     {
         "name": "To Kill a Mockingbird",
         "price": 12.99,
