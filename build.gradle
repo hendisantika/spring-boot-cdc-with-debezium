@@ -30,7 +30,7 @@ dependencies {
     compileOnly 'org.projectlombok:lombok'
     implementation 'io.debezium:debezium-api:3.7.1.Final'
     implementation 'io.debezium:debezium-embedded:3.7.1.Final'
-    implementation 'io.debezium:debezium-connector-mongodb:3.7.1.Final'
+    implementation 'io.debezium:debezium-connector-mongodb:3.8.0.Final'
     implementation 'io.debezium:debezium-storage-jdbc:3.7.1.Final'
     // provided-scope dependency of debezium-storage-jdbc (holds DefaultOffsetStorageReader)
     implementation 'io.debezium:debezium-storage-common:3.7.1.Final'
